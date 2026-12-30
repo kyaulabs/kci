@@ -1,10 +1,9 @@
 # Repository setup
 
-## Create the repository
+## Repository branches
 
-Use the [Quick Start](../README.md#quick-start). Copy the default branch only:
-GitHub creates independent histories when generating all template branches.
-You do not need to remove `.git`, initialize a new history or make an empty commit.
+For an existing clone, follow [Git Flow](../CONTRIBUTING.md#git-flow).
+The setup steps below are for maintainers of a new repository.
 
 Check `gh repo view --json defaultBranchRef` and `git branch -a`. For a new
 repository, make `main` the default and create `develop` from the same commit.
@@ -19,11 +18,8 @@ git fetch origin
 git switch --track origin/develop
 ```
 
-Make customizations on a [work branch](../CONTRIBUTING.md#git-flow). Replace
-the README, including its badge targets and clone command. Confirm the existing
-AGPL license is appropriate before accepting contributions. Keep the chosen
-license in `LICENSE` so local links resolve. Add stack-specific ignores using
-[GitHub's examples](https://github.com/github/gitignore) as needed.
+Keep the [software license](../LICENSE) and applicable notices available.
+For independent installations see [neutral presentation](local.md#neutral-presentation).
 
 ## Tools
 
@@ -85,9 +81,9 @@ on `main` or `develop`. Keep release branches; remove merged work branches.
 
 [Repository policy](../.github/workflows/repository-policy.yml) checks commits,
 secret exposure, shell scripts, hook modes, Markdown, configuration files and
-stale project links. In a derived repository, replace template badge URLs,
-repository links and clone instructions before requesting review. Run these
-checks locally with the corresponding tools installed:
+stale project links. Run the [Go checks](../CONTRIBUTING.md#local-checks)
+separately. Run these checks in a clean source checkout with the corresponding
+tools installed:
 
 ```sh
 git fetch origin
@@ -103,7 +99,7 @@ The metadata check needs Python 3.11+ and PyYAML. Install ShellCheck,
 actionlint and markdownlint-cli2 for linting. Run `actionlint` at the project
 root to check all workflows. Use the workflow's pinned versions for parity.
 Dependabot checks GitHub Actions weekly; review updates before merging.
-Add application-specific builds and tests separately.
+The workflow does not build or execute the Go fixture.
 
 Review each [workflow example](https://github.com/kyaulabs/template-workflows)
 before copying it. Some run on pushes or completed workflows, not just manual

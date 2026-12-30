@@ -33,6 +33,37 @@ Use `<type>/<github-user>-<six-hex-id>-<description>`. Replace `fix` and
 [Install and enable the hooks](docs/setup.md#tools) before committing.
 Never push changes directly to `develop` or `main`.
 
+## Local checks
+
+Review the checkout before building or testing. From its root on Linux/amd64
+with Go 1.27, verify the CLI independently of `kci`, Prism and GitHub Actions:
+
+```sh
+go version
+go mod download
+go mod verify
+go mod tidy -diff
+unformatted=$(gofmt -l cmd internal testdata/clockwork) && test -z "$unformatted"
+go vet -mod=readonly ./...
+go test -mod=readonly -count=1 -json ./...
+GOFLAGS=-race go test -mod=readonly -count=1 ./...
+CGO_ENABLED=0 go build -mod=readonly -o ./kci ./cmd/kci
+./kci --help
+```
+
+The race check needs cgo and a C compiler. `GOFLAGS` enables it for the CLI
+built by the tests as well as the test harness. The tests build the executable,
+exercise its exit codes and repair a copy of the intentionally failing nested
+module. To repeat that step by hand, follow the [quick start](README.md#quick-start).
+The nested module is outside the root `./...` pattern. Do not fix it in place.
+
+For an external contribution, run these checks locally or in your own fork.
+Include the revision, platform, tool versions, commands, results and omissions.
+Do not rely on an upstream verification run. A maintainer can review and import
+changes into an internal branch with attribution, link both PRs and rerun the
+checks there before closing the external PR. Uploaded artifacts are not proof
+of an upstream pass.
+
 ## Conventional Commits
 
 Write `type(scope): subject` with an optional scope. Use a short imperative
@@ -75,5 +106,11 @@ commit reaches the default branch. For assisted work, record the model in an
    merges the reviewed head. Follow [the release procedure](docs/releasing.md)
    to promote changes to `main`.
 
-Contributions are covered by the project's [license](LICENSE). Contact a
-maintainer before submitting work if you have licensing concerns.
+Software contributions are covered by the project's [license](LICENSE).
+Contact a maintainer before submitting work if you have licensing concerns.
+
+Review [official artwork](brand/ASSETS.json) separately. Before submitting
+artwork, identify its source, rights holder, permission, required credit and
+affected paths. Do not replace approved files without a new review. The
+[artwork terms](brand/LICENSE.md) do not change software contribution terms,
+existing grants or platform rights.
