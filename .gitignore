@@ -3,6 +3,11 @@
 .env.*
 !.env.example
 
+# Local planning, agent setup and Go build output
+/docs/planning/
+/.pi/
+/kci
+
 # OS metadata
 .DS_Store
 Thumbs.db
