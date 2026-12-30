@@ -1,0 +1,5 @@
+{
+  "name": "clockwork-node",
+  "private": true,
+  "type": "module"
+}

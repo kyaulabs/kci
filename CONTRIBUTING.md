@@ -36,10 +36,13 @@ Never push changes directly to `develop` or `main`.
 ## Local checks
 
 Review the checkout before building or testing. From its root on Linux/amd64
-with Go 1.27, verify the CLI independently of `kci`, Prism and GitHub Actions:
+with Go 1.27 and Node.js 24 or newer, verify the CLI independently of `kci`,
+Prism and GitHub Actions:
 
 ```sh
 go version
+node --version
+(cd testdata/clockwork-node && node --test)
 go mod download
 go mod verify
 go mod tidy -diff
@@ -56,6 +59,10 @@ built by the tests as well as the test harness. The tests build the executable,
 exercise its exit codes and repair a copy of the intentionally failing nested
 module. To repeat that step by hand, follow the [quick start](README.md#quick-start).
 The nested module is outside the root `./...` pattern. Do not fix it in place.
+`TestVerificationGoldens` compares the built CLI with the seven reviewed
+[JSON examples](testdata/golden/). It accounts for the current environment and
+plan digest. Review contract changes before updating any example; do not
+replace expected output just to clear a failure.
 
 For an external contribution, run these checks locally or in your own fork.
 Include the revision, platform, tool versions, commands, results and omissions.

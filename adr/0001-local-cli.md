@@ -1,6 +1,6 @@
 # 0001: Local Go baseline
 
-**Scope:** M1 implementation decision, pending owner acceptance.
+**Scope:** M1 baseline accepted by the owner at `79dbd53`.
 
 Contributors need to inspect a project before running it and reproduce a
 failed test without a service, account or agent. A local pass cannot authorize

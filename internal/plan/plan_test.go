@@ -1,6 +1,7 @@
 package plan_test
 
 import (
+	"encoding/json"
 	"os"
 	"slices"
 	"strings"
@@ -20,6 +21,66 @@ func configFile(t *testing.T, contents string) {
 	t.Chdir(t.TempDir())
 	if err := os.WriteFile("kci.toml", []byte(contents), 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSharedChecksCannotBeOverridden(t *testing.T) {
+	for _, lang := range []string{"go@1", "node@1"} {
+		t.Run(lang, func(t *testing.T) {
+			base := strings.Replace(minimal, `"go@1"`, `"common@1", "`+lang+`"`, 1)
+			configFile(t, base)
+			p, err := plan.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(p.Profiles) != 2 || p.Profiles[0].Name != "common@1" || p.Profiles[1].Name != lang {
+				t.Fatalf("wrong resolution: %+v", p.Profiles)
+			}
+			for _, id := range []string{"common.commit", "common.signature", "common.format", "common.lock", "common.inventory", "common.secrets", strings.TrimSuffix(lang, "@1") + ".unit"} {
+				if !slices.ContainsFunc(p.Checks, func(c plan.Check) bool { return c.ID == id }) {
+					t.Errorf("missing %s", id)
+				}
+			}
+			for _, attempt := range []string{`required = []`, `skip = ["common.secrets"]`, `coverage = 0`, `privileged = true`, `command = "other"`} {
+				if err := os.WriteFile("kci.toml", []byte(base+"[verification]\n"+attempt), 0600); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := plan.Load(); err == nil {
+					t.Errorf("accepted override %s", attempt)
+				}
+			}
+		})
+	}
+}
+
+func TestResolvedProfile(t *testing.T) {
+	t.Chdir(t.TempDir())
+	load := func(tail string) (string, string) {
+		t.Helper()
+		if err := os.WriteFile("kci.toml", []byte(minimal+tail), 0600); err != nil {
+			t.Fatal(err)
+		}
+		p, err := plan.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Profiles []struct{ Name, Digest string }
+			Digest   string
+		}
+		if err := json.Unmarshal(data, &doc); err != nil || len(doc.Profiles) != 1 || doc.Profiles[0].Name != "go@1" || len(doc.Profiles[0].Digest) != 71 || len(doc.Digest) != 71 {
+			t.Fatalf("missing resolved identity: %s", data)
+		}
+		return doc.Profiles[0].Digest, doc.Digest
+	}
+	profile, digest := load("")
+	other, changed := load("[verification.depends_on]\n\"go.unit\" = [\"go.fmt\"]")
+	if profile != other || digest == changed {
+		t.Fatal("configuration must only change the plan identity")
 	}
 }
 
