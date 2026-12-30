@@ -64,6 +64,10 @@ The nested module is outside the root `./...` pattern. Do not fix it in place.
 plan digest. Review contract changes before updating any example; do not
 replace expected output just to clear a failure.
 
+For controller or migration changes, also run the [PostgreSQL tests](docs/controller.md#verification)
+with the `integration` build tag. They start disposable clusters as a non-root
+user and do not need an existing database or network listener.
+
 For an external contribution, run these checks locally or in your own fork.
 Include the revision, platform, tool versions, commands, results and omissions.
 Do not rely on an upstream verification run. A maintainer can review and import

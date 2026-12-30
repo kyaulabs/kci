@@ -7,6 +7,7 @@
 /docs/planning/
 /.pi/
 /kci
+/kci-server
 
 # OS metadata
 .DS_Store

@@ -18,7 +18,8 @@ Self-hosted continuous integration.
 Inspect a project's checks without running its code. When you trust the
 checkout, run those checks locally and get a text or JSON result. On Linux/amd64,
 choose one Go module or Node project, optionally with shared Git checks.
-Remote workers, a controller and a dashboard are not available.
+The optional [controller](docs/controller.md) simulates scheduling and recovery.
+It does not fetch source, run remote checks or publish results to GitHub.
 
 * [Quick Start](#quick-start)
 * [Included Files](#included-files)
@@ -51,6 +52,8 @@ and remove the copy and binary.
 ## Included Files
 
 * `cmd/kci/` and `internal/` contain the CLI, planner, local runner and report readers.
+* `cmd/kci-server/` and `internal/controller/` contain the simulation API,
+  scheduler and PostgreSQL migrations.
 * `testdata/` contains the failing Go and passing Node examples and seven
   [JSON results](testdata/golden/) for the [v1 contract](schemas/local-v1.json).
 * `.editorconfig`, `.gitattributes` and `.gitignore` set portable editor and Git defaults.
@@ -86,6 +89,7 @@ Local results are for debugging, not release authorization. To check the CLI its
 * [Local configuration and exit codes](docs/local.md)
 * [Naming, support and CLI decisions](adr/0001-local-cli.md)
 * [Local evidence and profile decisions](adr/0002-local-evidence.md)
+* [Controller simulation](docs/controller.md) and [scheduling decisions](adr/0003-controller.md)
 * [Repository setup and GitHub settings](docs/setup.md)
 * [Issues, commits and pull requests](CONTRIBUTING.md)
 * [Releases and back-merges](docs/releasing.md)
