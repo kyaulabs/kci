@@ -15,10 +15,10 @@ Self-hosted continuous integration.
 
 ## About
 
-Inspect a Go project's checks without running its code. When you trust the
-checkout, run those checks locally and get a text or JSON result. This first
-baseline supports one Go module on Linux/amd64. Remote workers, a controller
-and a dashboard are not available.
+Inspect a project's checks without running its code. When you trust the
+checkout, run those checks locally and get a text or JSON result. On Linux/amd64,
+choose one Go module or Node project, optionally with shared Git checks.
+Remote workers, a controller and a dashboard are not available.
 
 * [Quick Start](#quick-start)
 * [Included Files](#included-files)
@@ -50,8 +50,9 @@ and remove the copy and binary.
 
 ## Included Files
 
-* `cmd/kci/`, `internal/` and `testdata/clockwork/` contain the CLI, planner,
-  local runner and deliberately failing Go example.
+* `cmd/kci/` and `internal/` contain the CLI, planner, local runner and report readers.
+* `testdata/` contains the failing Go and passing Node examples and seven
+  [JSON results](testdata/golden/) for the [v1 contract](schemas/local-v1.json).
 * `.editorconfig`, `.gitattributes` and `.gitignore` set portable editor and Git defaults.
 * `.github/hooks/`, `commitlint.config.cjs` and `cliff.toml` handle local checks and changelogs.
 * `.github/` includes ownership, funding, issue, PR and release templates,
@@ -62,8 +63,9 @@ and remove the copy and binary.
 ## Prerequisites
 
 Building requires Go 1.27 and access to the pinned TOML module or a populated
-module cache. Verification needs `go` and `gofmt` on `PATH`. No account, agent,
-artwork or server is required.
+module cache. Go verification needs `go` and `gofmt`; Node verification uses
+`node` and its built-in test runner. See [profile prerequisites](docs/local.md#profiles)
+for the optional Git checks. No account, agent, artwork or server is required.
 
 For contributions, use Git with GPG signing, Bash, [Betterleaks](https://github.com/betterleaks/betterleaks),
 Node.js and Commitlint. Maintainers also use GitHub CLI and git-cliff.
@@ -73,14 +75,17 @@ See [tool installation](docs/setup.md#tools) for versions and commands.
 
 Put [a `kci.toml` file](docs/local.md) beside `go.mod`. Run `kci validate`
 to check its schema or `kci plan` to see the required checks and dependencies.
-Only `kci verify --local` runs them. Local results are for debugging, not
-release authorization. To check the CLI itself, use the
+Only `kci verify --local` runs them. To locate the failing assertion and get
+rerun arguments, use `kci verify --local --json`. To focus on Go tests, use
+`kci verify --local --check go.unit --log go.unit`. A focused result is partial.
+Local results are for debugging, not release authorization. To check the CLI itself, use the
 [independent Go commands](CONTRIBUTING.md#local-checks).
 
 ## Documentation
 
 * [Local configuration and exit codes](docs/local.md)
 * [Naming, support and CLI decisions](adr/0001-local-cli.md)
+* [Local evidence and profile decisions](adr/0002-local-evidence.md)
 * [Repository setup and GitHub settings](docs/setup.md)
 * [Issues, commits and pull requests](CONTRIBUTING.md)
 * [Releases and back-merges](docs/releasing.md)

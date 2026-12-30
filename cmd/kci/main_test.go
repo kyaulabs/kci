@@ -148,6 +148,180 @@ func TestFormattingMismatch(t *testing.T) {
 	}
 }
 
+func TestFocusedSuccessIsNotFullPass(t *testing.T) {
+	out, _ := invoke(t, fixture(t), 0, "verify", "--local", "--check", "go.mod", "--json")
+	doc := readSummary(t, out, "partial")
+	if len(doc.Checks) != 1 || doc.Checks[0].Status != "passed" {
+		t.Fatalf("bad focused result: %s", out)
+	}
+}
+
+func TestShorterDeadline(t *testing.T) {
+	dir := fixture(t)
+	out, _ := invoke(t, dir, 4, "verify", "--local", "--timeout", "1ns", "--json")
+	readSummary(t, out, "timed_out")
+	for _, value := range []string{"0", "later", "31m"} {
+		invoke(t, dir, 2, "verify", "--local", "--timeout", value)
+	}
+}
+
+func TestPinnedPlanRejectsRemovedProfile(t *testing.T) {
+	dir := fixture(t)
+	path := filepath.Join(dir, "kci.toml")
+	original, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withCommon := bytes.Replace(original, []byte(`"go@1"`), []byte(`"common@1", "go@1"`), 1)
+	if err := os.WriteFile(path, withCommon, 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := invoke(t, dir, 0, "plan", "--json")
+	var pin struct{ Plan struct{ Digest string } }
+	if err := json.Unmarshal([]byte(out), &pin); err != nil || pin.Plan.Digest == "" {
+		t.Fatal("missing trusted pin")
+	}
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	_, diag := invoke(t, dir, 2, "verify", "--local", "--expect-plan", pin.Plan.Digest)
+	if !strings.Contains(diag, "plan digest differs") {
+		t.Fatalf("wrong rejection: %s", diag)
+	}
+}
+
+func TestCommonRequiresOwnGitRoot(t *testing.T) {
+	dir := fixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "kci.toml"), []byte("schema=1\nprofiles=['common@1','go@1']\nproject.name='example'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	invoke(t, dir, 0, "plan")
+	t.Setenv("PATH", t.TempDir())
+	invoke(t, dir, 2, "verify", "--local")
+}
+
+func TestNodeProfile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS("../../testdata/clockwork-node")); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := invoke(t, dir, 0, "verify", "--local", "--json")
+	result := readSummary(t, out, "passed")
+	if len(result.Checks) != 1 || result.Checks[0].ID != "node.unit" {
+		t.Fatalf("wrong profile: %s", out)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "broken.test.js"), []byte(`import test from 'node:test'; test('broken label', () => { throw Error('wrong label') })`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = invoke(t, dir, 1, "verify", "--local", "--json")
+	readSummary(t, out, "failed")
+	if !strings.Contains(out, `"test":"broken label"`) {
+		t.Fatalf("missing failing Node case: %s", out)
+	}
+}
+
+func TestSelectedLog(t *testing.T) {
+	dir := fixture(t)
+	out, _ := invoke(t, dir, 1, "verify", "--local", "--log", "go.unit", "--json")
+	var doc struct{ Log struct{ Check, Text string } }
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Log.Check != "go.unit" || !strings.Contains(doc.Log.Text, "TestEmptyLabel") || strings.Contains(doc.Log.Text, "all modules verified") {
+		t.Fatalf("wrong log window: %s", out)
+	}
+	out, diag := invoke(t, dir, 1, "verify", "--local", "--log", "go.mod", "--json")
+	if strings.Contains(diag, "TestEmptyLabel") || !strings.Contains(out, "all modules verified") {
+		t.Fatal("requested module log leaked an unrelated test log or was missing")
+	}
+	invoke(t, dir, 2, "verify", "--local", "--log", "unknown")
+	invoke(t, dir, 2, "verify", "--local", "--check", "go.mod", "--log", "go.unit")
+}
+
+func TestReproduceLocally(t *testing.T) {
+	dir := fixture(t)
+	out, _ := invoke(t, dir, 1, "verify", "--local", "--json")
+	var doc struct {
+		Reproduction struct {
+			Target   string
+			Args     []string
+			Profiles []struct{ Name, Digest string }
+		}
+	}
+	if err := json.Unmarshal([]byte(out), &doc); err != nil || doc.Reproduction.Target != "go.unit" || len(doc.Reproduction.Profiles) != 1 || doc.Reproduction.Profiles[0].Name != "go@1" || len(doc.Reproduction.Args) == 0 {
+		t.Fatalf("missing reproduction information: %s", out)
+	}
+	args := append(doc.Reproduction.Args, "--json")
+	out, _ = invoke(t, dir, 1, args...)
+	var focused struct {
+		Partial bool
+		Checks  []struct{ ID string }
+	}
+	if err := json.Unmarshal([]byte(out), &focused); err != nil || !focused.Partial || len(focused.Checks) != 2 || focused.Checks[0].ID != "go.mod" || focused.Checks[1].ID != "go.unit" {
+		t.Fatalf("not a focused rerun: %s", out)
+	}
+	f, err := os.OpenFile(filepath.Join(dir, "kci.toml"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("[verification.depends_on]\n\"go.unit\" = [\"go.fmt\"]\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = invoke(t, dir, 2, args...)
+	readSummary(t, out, "invalid_input")
+}
+
+func TestNestedGoLocation(t *testing.T) {
+	dir := fixture(t)
+	pkg := filepath.Join(dir, "labels")
+	if err := os.Mkdir(pkg, 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"label.go", "label_test.go"} {
+		if err := os.Rename(filepath.Join(dir, name), filepath.Join(pkg, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, diag := invoke(t, dir, 1, "verify", "--local", "--log", "go.unit", "--json")
+	if !strings.Contains(out, `"path":"labels/label_test.go"`) || strings.Contains(out+diag, dir) {
+		t.Fatalf("not repository-relative: %s", out)
+	}
+}
+
+func TestJSONLocatesGoFailure(t *testing.T) {
+	dir := fixture(t)
+	readFailure := func() string {
+		out, _ := invoke(t, dir, 1, "verify", "--local", "--json")
+		var doc struct {
+			Diagnostics []struct {
+				Check, Kind, Severity, Package, Test, Path, Message, Fingerprint string
+				Line                                                             int
+			}
+		}
+		if err := json.Unmarshal([]byte(out), &doc); err != nil || len(doc.Diagnostics) != 1 {
+			t.Fatalf("missing failure: %s", out)
+		}
+		d := doc.Diagnostics[0]
+		if d.Check != "go.unit" || d.Kind != "test_failure" || d.Severity != "error" || d.Package != "example.org/clockwork" || d.Test != "TestEmptyLabel" || d.Path != "label_test.go" || d.Line < 7 || !strings.Contains(d.Message, "expected an empty label") || d.Fingerprint == "" {
+			t.Fatalf("incomplete diagnostic: %+v", d)
+		}
+		return d.Fingerprint
+	}
+	first := readFailure()
+	path := filepath.Join(dir, "label_test.go")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, append([]byte("// moved\n"), data...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if again := readFailure(); first != again {
+		t.Fatalf("moving a line changed the failure identity: %s != %s", first, again)
+	}
+}
+
 func TestLocalRepair(t *testing.T) {
 	dir := fixture(t)
 	out, diag := invoke(t, dir, 1, "verify", "--local")

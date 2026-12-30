@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "status": "infra_error",
+  "partial": true,
+  "reproduction": {
+    "target": "go.unit",
+    "args": [
+      "verify",
+      "--local",
+      "--expect-plan",
+      "sha256:0fc1ae577d6f224506b0fecfe360dbf0555515c2e1542e6fd29368cd25350b07",
+      "--check",
+      "go.unit"
+    ],
+    "profiles": [
+      {
+        "name": "go@1",
+        "digest": "sha256:a16d11909e12eefc52501f022aac04b58de9623736554292873198cc18518470"
+      }
+    ],
+    "plan_digest": "sha256:0fc1ae577d6f224506b0fecfe360dbf0555515c2e1542e6fd29368cd25350b07",
+    "environment": "linux/amd64 go1.27.5-X:nodwarf5"
+  },
+  "checks": [
+    {
+      "id": "go.mod",
+      "status": "passed"
+    },
+    {
+      "id": "go.unit",
+      "status": "infra_error"
+    }
+  ],
+  "diagnostics": [
+    {
+      "check": "go.unit",
+      "kind": "malformed_report",
+      "severity": "error",
+      "message": "incomplete report or no passing test",
+      "fingerprint": "sha256:eb30ec0ae4d9f5121740093af41bdd85e6ed368ccaa7dcf22d1383f810124eac"
+    }
+  ],
+  "truncated": false
+}

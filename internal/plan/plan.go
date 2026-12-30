@@ -2,6 +2,8 @@
 package plan
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -21,13 +23,23 @@ type Check struct {
 	Command   []string `json:"command"`
 }
 
+type Resolution struct {
+	Name   string `json:"name"`
+	Digest string `json:"digest"`
+}
+
 type Plan struct {
-	Project       string   `json:"project"`
-	Profile       string   `json:"profile"`
-	Environment   string   `json:"environment"`
-	ResourceClass string   `json:"resource_class"`
-	Prerequisites []string `json:"prerequisites"`
-	Checks        []Check  `json:"checks"`
+	// Target scopes an explicit local rerun; Digest always binds the full graph.
+	Target        string       `json:"-"`
+	Profiles      []Resolution `json:"profiles"`
+	Digest        string       `json:"digest,omitempty"`
+	Project       string       `json:"project"`
+	Profile       string       `json:"profile"`
+	Manifest      string       `json:"manifest"`
+	Environment   string       `json:"environment"`
+	ResourceClass string       `json:"resource_class"`
+	Prerequisites []string     `json:"prerequisites"`
+	Checks        []Check      `json:"checks"`
 }
 
 func goChecks() []Check {
@@ -35,7 +47,7 @@ func goChecks() []Check {
 		{"go.mod", "verify downloaded modules", []string{}, []string{"go", "mod", "verify"}},
 		{"go.fmt", "check formatting", []string{}, []string{"gofmt", "-l", "."}},
 		{"go.vet", "inspect packages", []string{"go.mod"}, []string{"go", "vet", "-mod=readonly", "./..."}},
-		{"go.unit", "run uncached tests", []string{"go.mod"}, []string{"go", "test", "-mod=readonly", "-count=1", "-json", "./..."}},
+		{"go.unit", "run uncached tests", []string{"go.mod"}, []string{"go", "test", "-mod=readonly", "-count=1", "-fullpath", "-json", "./..."}},
 		{"go.build", "compile packages", []string{"go.mod"}, []string{"go", "build", "-mod=readonly", "-o", os.DevNull, "./..."}},
 	}
 }
@@ -66,8 +78,12 @@ func (cfg config) validate(md toml.MetaData) error {
 			return errors.New("unknown configuration key")
 		}
 	}
-	if cfg.Schema != 1 || !slices.Equal(cfg.Profiles, []string{"go@1"}) {
-		return errors.New(`expected schema = 1 and profiles = ["go@1"]`)
+	names := cfg.Profiles
+	if len(names) > 0 && names[0] == "common@1" {
+		names = names[1:]
+	}
+	if cfg.Schema != 1 || len(names) != 1 || names[0] == "common@1" {
+		return errors.New("expected schema 1 and one language profile, optionally preceded by common@1")
 	}
 	if !projectName.MatchString(cfg.Project.Name) {
 		return errors.New("invalid or missing project.name")
@@ -79,8 +95,7 @@ func (cfg config) validate(md toml.MetaData) error {
 }
 
 // Order ready checks by profile order, never by map iteration order.
-func order(extra map[string][]string) ([]Check, error) {
-	pending := goChecks()
+func order(pending []Check, extra map[string][]string) ([]Check, error) {
 	for id, deps := range extra {
 		i := slices.IndexFunc(pending, func(check Check) bool { return check.ID == id })
 		if i < 0 {
@@ -135,16 +150,53 @@ func Load() (*Plan, error) {
 	if err := cfg.validate(md); err != nil {
 		return nil, err
 	}
-	checks, err := order(cfg.Verification.DependsOn)
+	p := &Plan{
+		Project:       cfg.Project.Name,
+		Profile:       cfg.Profiles[len(cfg.Profiles)-1],
+		Environment:   fmt.Sprintf("%s/%s %s", runtime.GOOS, runtime.GOARCH, runtime.Version()),
+		ResourceClass: "local",
+	}
+	if err := p.resolve(cfg.Profiles); err != nil {
+		return nil, err
+	}
+	p.Checks, err = order(p.Checks, cfg.Verification.DependsOn)
 	if err != nil {
 		return nil, err
 	}
-	return &Plan{
-		Project:       cfg.Project.Name,
-		Profile:       "go@1",
-		Environment:   fmt.Sprintf("%s/%s %s", runtime.GOOS, runtime.GOARCH, runtime.Version()),
-		ResourceClass: "local",
-		Prerequisites: []string{"go", "gofmt", "go.mod"},
-		Checks:        checks,
-	}, nil
+	p.Digest, err = identity(p)
+	if err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// Focus retains the target's transitive prerequisites in plan order.
+func (p *Plan) Focus(id string) bool {
+	needed := map[string]bool{id: true}
+	for _, check := range slices.Backward(p.Checks) {
+		if needed[check.ID] {
+			for _, dep := range check.DependsOn {
+				needed[dep] = true
+			}
+		}
+	}
+	var selected []Check
+	for _, check := range p.Checks {
+		if needed[check.ID] {
+			selected = append(selected, check)
+		}
+	}
+	if len(selected) == 0 {
+		return false
+	}
+	p.Target, p.Checks = id, selected
+	return true
+}
+
+func identity(value any) (string, error) {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("sha256:%x", sha256.Sum256(data)), nil
 }
