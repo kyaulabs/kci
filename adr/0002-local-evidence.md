@@ -1,6 +1,6 @@
 # 0002: Local evidence and reusable profiles
 
-**Scope:** M2, pending owner acceptance.
+**Scope:** M2 approved by the owner at `84ec8d1` in [PR #2](https://github.com/kyaulabs/kci/pull/2).
 
 A reader must be able to locate a failed test and reproduce the failing check
 without parsing terminal text, contacting a controller or trusting a command
