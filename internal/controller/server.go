@@ -9,12 +9,12 @@ import (
 )
 
 // Server authenticates every peer against this installation's client CA.
-func Server(db *sql.DB, instance string, clients *x509.CertPool) *http.Server {
+func Server(db *sql.DB, instance string, clients *x509.CertPool, app *GitHub) *http.Server {
 	if clients == nil {
 		clients = x509.NewCertPool()
 	}
 	return &http.Server{
-		Handler:           Handler(db, instance),
+		Handler:           service{db, instance, app}.handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      10 * time.Second,

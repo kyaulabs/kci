@@ -61,12 +61,12 @@ func run(instance, socket, database, ca, cert, key string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var name string
-	err = db.QueryRowContext(ctx, `SELECT name FROM installation WHERE name=$1 AND to_regclass('kci.publications') IS NOT NULL`, instance).Scan(&name)
+	err = db.QueryRowContext(ctx, `SELECT name FROM installation WHERE name=$1 AND to_regclass('kci.publications') IS NOT NULL AND to_regclass('kci.github_deliveries') IS NOT NULL`, instance).Scan(&name)
 	if err != nil {
 		return err
 	}
 	if ca == "" {
-		return controller.Simulate(ctx, db, instance)
+		return controller.Simulate(ctx, db, instance, nil)
 	}
 	bundle, err := os.ReadFile(ca)
 	if err != nil {
@@ -76,7 +76,7 @@ func run(instance, socket, database, ca, cert, key string) error {
 	if !roots.AppendCertsFromPEM(bundle) {
 		return errors.New("invalid client CA")
 	}
-	srv := controller.Server(db, instance, roots)
+	srv := controller.Server(db, instance, roots, nil)
 	srv.Addr = "127.0.0.1:8443"
 	return srv.ListenAndServeTLS(cert, key)
 }

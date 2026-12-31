@@ -144,7 +144,7 @@ func fixture(t *testing.T) (cluster, *sql.DB, http.Handler) {
 	c.install()
 	c.enroll()
 	db := c.connect(true)
-	h := Handler(db, "example.test")
+	h := service{db, "example.test", nil}.handler()
 	call(t, h, request("POST", runs, "alice"), 202)
 	return c, db, h
 }
@@ -172,7 +172,7 @@ func complete(t *testing.T, s service, outcome string) lease {
 func TestPausedRestore(t *testing.T) {
 	c, db, h := fixture(t)
 	call(t, h, request("POST", runs+"/1/cancel", "alice"), 200)
-	if err := Simulate(t.Context(), db, "example.test"); err != nil {
+	if err := Simulate(t.Context(), db, "example.test", nil); err != nil {
 		t.Fatal(err)
 	}
 	for _, key := range []string{"pending", "active"} {
@@ -181,7 +181,7 @@ func TestPausedRestore(t *testing.T) {
 		call(t, h, r, 202)
 	}
 	call(t, h, request("POST", runs+"/2/cancel", "alice"), 200)
-	old := claim(t, service{db, "example.test"}, "lost")
+	old := claim(t, service{db, "example.test", nil}, "lost")
 	c.exec(`UPDATE installation SET paused=true`)
 	backup := filepath.Join(c.socket, "backup.dump")
 	c.tool("pg_dump", "-Fc", "-f", backup)
@@ -189,7 +189,7 @@ func TestPausedRestore(t *testing.T) {
 	restored := database(t)
 	restored.tool("pg_restore", "--exit-on-error", "-d", "postgres", backup)
 	runtimeDB := restored.connect(true)
-	if err := Simulate(t.Context(), runtimeDB, "example.test"); err != nil {
+	if err := Simulate(t.Context(), runtimeDB, "example.test", nil); err != nil {
 		t.Fatal(err)
 	}
 	restored.count(3, `SELECT count(*) FROM runs`)
@@ -197,11 +197,11 @@ func TestPausedRestore(t *testing.T) {
 	restored.count(1, `SELECT count(*) FROM publications WHERE sent IS NOT NULL`)
 	t.Logf("paused restore: %s, all three snapshot runs present", time.Since(start))
 	restored.exec(`UPDATE installation SET paused=false`)
-	s := service{runtimeDB, "example.test"}
+	s := service{runtimeDB, "example.test", nil}
 	if err := s.advance(t.Context(), old, "running"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("pre-restore lease accepted: %v", err)
 	}
-	if err := Simulate(t.Context(), runtimeDB, s.instance); err != nil {
+	if err := Simulate(t.Context(), runtimeDB, s.instance, nil); err != nil {
 		t.Fatal(err)
 	}
 	restored.count(2, `SELECT count(*) FROM audit WHERE event='published:simulated'`)
@@ -210,19 +210,19 @@ func TestPausedRestore(t *testing.T) {
 
 func TestRedeliveryWithoutRebuild(t *testing.T) {
 	c, db, _ := fixture(t)
-	s := service{db, "example.test"}
+	s := service{db, "example.test", nil}
 	for range 4 {
 		complete(t, s, "passed")
 	}
 	c.exec(`REVOKE UPDATE(sent) ON publications FROM kci_controller`)
-	if err := Simulate(t.Context(), db, s.instance); err == nil {
+	if err := Simulate(t.Context(), db, s.instance, nil); err == nil {
 		t.Fatal("reporting outage not detected")
 	}
 	c.count(1, `SELECT count(*) FROM runs WHERE status='passed'`)
 	c.count(1, `SELECT count(*) FROM publications WHERE sent IS NULL`)
 	c.exec(`GRANT UPDATE(sent) ON publications TO kci_controller`)
 	for range 2 {
-		if err := Simulate(t.Context(), c.connect(true), s.instance); err != nil {
+		if err := Simulate(t.Context(), c.connect(true), s.instance, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -233,7 +233,7 @@ func TestRedeliveryWithoutRebuild(t *testing.T) {
 
 func TestFailedCheckBlocksRemainingWork(t *testing.T) {
 	c, db, _ := fixture(t)
-	complete(t, service{db, "example.test"}, "failed")
+	complete(t, service{db, "example.test", nil}, "failed")
 	c.count(1, `SELECT count(*) FROM runs WHERE status='failed'`)
 	c.count(4, `SELECT count(*) FROM jobs WHERE status='blocked'`)
 	c.count(1, `SELECT count(*) FROM audit WHERE event='verdict:failed'`)
@@ -241,7 +241,7 @@ func TestFailedCheckBlocksRemainingWork(t *testing.T) {
 
 func TestTerminalVerdict(t *testing.T) {
 	c, db, _ := fixture(t)
-	s := service{db, "example.test"}
+	s := service{db, "example.test", nil}
 	for range 4 {
 		complete(t, s, "passed")
 	}
@@ -254,7 +254,7 @@ func TestTerminalVerdict(t *testing.T) {
 	if err := s.advance(t.Context(), last, "failed"); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("replaced a verdict: %v", err)
 	}
-	h := Handler(s.db, s.instance)
+	h := s.handler()
 	for _, r := range []*http.Request{request("GET", runs+"/1", "alice"), request("POST", runs+"/1/cancel", "alice")} {
 		var result run
 		if err := json.Unmarshal(call(t, h, r, 200), &result); err != nil || result.Status != "passed" {
@@ -266,7 +266,7 @@ func TestTerminalVerdict(t *testing.T) {
 
 func TestCancelFencesLease(t *testing.T) {
 	c, db, h := fixture(t)
-	s := service{db, "example.test"}
+	s := service{db, "example.test", nil}
 	claim(t, s, "sim")
 	for range 2 {
 		call(t, h, request("POST", runs+"/1/cancel", "alice"), 200)
@@ -281,13 +281,13 @@ func TestCancelFencesLease(t *testing.T) {
 
 func TestReassignment(t *testing.T) {
 	c, db, _ := fixture(t)
-	s := service{db, "example.test"}
+	s := service{db, "example.test", nil}
 	first := claim(t, s, "lost")
 	if err := s.advance(t.Context(), first, "running"); err != nil {
 		t.Fatal(err)
 	}
 	c.exec(`UPDATE jobs SET expires=clock_timestamp()-interval '1 second' WHERE expires IS NOT NULL`)
-	second := claim(t, service{c.connect(true), s.instance}, "replacement")
+	second := claim(t, service{c.connect(true), s.instance, nil}, "replacement")
 	if first.Job != second.Job || first.Run != second.Run || second.Attempt != 2 {
 		t.Fatalf("reassigned wrong job: %+v -> %+v", first, second)
 	}
@@ -304,7 +304,7 @@ func TestReassignment(t *testing.T) {
 
 func TestConcurrentClaim(t *testing.T) {
 	c, db, _ := fixture(t)
-	s := service{db, "example.test"}
+	s := service{db, "example.test", nil}
 	start := make(chan struct{})
 	var wg sync.WaitGroup
 	claimed := make(chan lease, 8)
@@ -335,9 +335,12 @@ func TestUpgradePublicationQueue(t *testing.T) {
 	c := database(t)
 	c.tool("psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "migrations/001_runs.sql")
 	c.enroll()
-	h := Handler(c.connect(true), "example.test")
-	call(t, h, request("POST", runs, "alice"), 202)
+	// Seed a pre-upgrade row without running a newer controller on schema 001.
+	c.exec(`INSERT INTO runs(repository,actor,request_key,ref,revision,policy,plan)
+		SELECT id,'alice','delivery-1',ref,revision,policy,'{}' FROM repositories`)
 	c.tool("psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "migrations/002_publications.sql")
+	c.tool("psql", "-X", "-v", "ON_ERROR_STOP=1", "-f", "migrations/003_github.sql")
+	h := service{c.connect(true), "example.test", nil}.handler()
 	r := request("POST", runs, "alice")
 	r.Header.Set("Idempotency-Key", "delivery-2")
 	call(t, h, r, 202)
@@ -411,7 +414,7 @@ func TestMutualTLS(t *testing.T) {
 	}
 	roots := x509.NewCertPool()
 	roots.AddCert(parsed)
-	srv := Server(db, "example.test", roots)
+	srv := Server(db, "example.test", roots, nil)
 	ts := httptest.NewUnstartedServer(srv.Handler)
 	ts.TLS = srv.TLSConfig
 	ts.StartTLS()
@@ -449,7 +452,7 @@ func TestInvalidSubmission(t *testing.T) {
 
 func TestRevokedLease(t *testing.T) {
 	c, db, h := fixture(t)
-	s := service{db, "example.test"}
+	s := service{db, "example.test", nil}
 	l := claim(t, s, "sim")
 	c.exec(`DELETE FROM grants`)
 	call(t, h, request("GET", runs+"/1", "alice"), 403)
@@ -491,7 +494,7 @@ func TestSubmitSurvivesRestart(t *testing.T) {
 	c.install()
 	c.enroll()
 	db := c.connect(true)
-	h := Handler(db, "example.test")
+	h := service{db, "example.test", nil}.handler()
 	responses := make([]*httptest.ResponseRecorder, 8)
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -514,7 +517,7 @@ func TestSubmitSurvivesRestart(t *testing.T) {
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	again := call(t, Handler(c.connect(true), "example.test"), request("POST", runs, "alice"), http.StatusAccepted)
+	again := call(t, service{c.connect(true), "example.test", nil}.handler(), request("POST", runs, "alice"), http.StatusAccepted)
 	var a, b struct {
 		ID     int64  `json:"run_id"`
 		Status string `json:"status"`
