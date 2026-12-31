@@ -28,5 +28,11 @@ body, not who may use compute. A ref observed by a poll proves neither.
   re-running the plan. This trades automatic recovery of a lost request for
   avoiding duplicate writes.
 
+The [outbound sandbox](../docs/outbound-sandbox.md) extends this decision for
+controlled integration only. Pin one repository per process and keep sandbox
+runs distinct from fixtures. Read a rotating, externally issued App JWT, never
+the signing key. Routine ticks cannot publish. A separate invocation must name
+the exact completed sandbox run. No inbound route or live worker is enabled.
+
 See the [reproduction and remaining gates](../docs/github-admission.md). Real
 GitHub semantics, worker termination and cleanup require separate evidence.

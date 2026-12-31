@@ -2,8 +2,8 @@
 
 The controller tests use real PostgreSQL transactions and an in-process
 GitHub REST fixture. No GitHub account, App registration, secret or public
-listener is needed. **The `kci-server` binary has no live GitHub adapter.**
-It cannot schedule enrolled work or mark a GitHub publication as delivered.
+listener is needed. **`kci-server` defaults to offline simulation.** The
+[opt-in outbound sandbox](outbound-sandbox.md) is separate from these fixtures.
 Do not enroll a production repository or configure a required check.
 
 With the [controller test prerequisites](controller.md#verification), run:
@@ -45,8 +45,9 @@ substitute for suspension: clearing it selects local simulation.
 * **Webhook:** the test adapter accepts `POST /v1/github/webhook` only from
   the installation's `github-relay` certificate identity. It limits the relay
   to 60 requests per minute per handler and verifies `X-Hub-Signature-256`
-  over at most 1 MiB of unmodified JSON. It saves a digest for replay detection and queues only
-  accepted intent metadata, not the body. A `202` acknowledges intake, not a run or a pass. A tick
+  over at most 1 MiB of unmodified JSON. It saves a digest for replay
+  detection and queues only accepted intent metadata, not the body. A `202`
+  acknowledges intake, not a run or a pass. A tick
   processes one pending intent, with a 30-second retry delay and a ten-minute
   intake lifetime. Only `push` and `pull_request` (`opened` by the configured
   bot) are eligible. Do not send an opening event before its push is admitted.

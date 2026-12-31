@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"net/url"
@@ -17,9 +18,18 @@ type checkRun struct {
 	Conclusion string  `json:"conclusion"`
 }
 
+// PublishSimulation targets one completed sandbox run, never an arbitrary
+// pending check. It does not claim work or poll for new revisions.
+func PublishSimulation(ctx context.Context, db *sql.DB, instance string, app *GitHub, runID int64) error {
+	if app.sandbox() <= 0 || runID <= 0 {
+		return errDenied
+	}
+	return (service{db, instance, app}).publish(ctx, runID)
+}
+
 // A successful simulation must never satisfy a required check. Only send a
 // non-passing simulation marker. Never send logs, principals or plan details.
-func (s service) publish(ctx context.Context) error {
+func (s service) publish(ctx context.Context, runID int64) error {
 	tx, err := s.begin(ctx)
 	if err != nil {
 		return err
@@ -33,11 +43,14 @@ func (s service) publish(ctx context.Context) error {
 		SELECT r.id,r.repository,r.actor,r.github FROM publications p JOIN runs r ON r.id=p.run_id
 		JOIN repositories b ON b.id=r.repository JOIN grants g ON g.repository=r.repository AND g.actor=r.actor, installation i
 		WHERE i.name=$1 AND NOT i.paused AND p.sent IS NULL AND p.retry<=clock_timestamp()
+		AND (($2::bigint=0 AND $3::bigint=0 AND coalesce(r.github->>'sandbox','false')='false')
+			OR (r.id=$2 AND r.repository=$3 AND r.github->>'sandbox'='true' AND r.github->>'trigger'='outbound'
+			    AND r.github->>'app_id'=$4::bigint::text AND b.github_mode='outbound'))
 		AND r.status IN ('passed','failed') AND r.github->>'repo_version'=b.version::text
 		AND r.github->>'grant_version'=g.version::text AND NOT g.denied AND g.expires>clock_timestamp()
 		ORDER BY p.retry LIMIT 1 FOR UPDATE OF p SKIP LOCKED
 	) UPDATE publications p SET retry=clock_timestamp()+interval '30 seconds' FROM ready WHERE p.run_id=ready.id
-	RETURNING p.run_id,p.external_id::text,p.attempted,ready.repository,ready.actor,ready.github`, s.instance).Scan(&id, &external, &attempted, &repo, &actor, &data)
+	RETURNING p.run_id,p.external_id::text,p.attempted,ready.repository,ready.actor,ready.github`, s.instance, runID, s.app.sandbox(), s.app.AppID).Scan(&id, &external, &attempted, &repo, &actor, &data)
 	if err != nil {
 		return err
 	}

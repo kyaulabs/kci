@@ -3,6 +3,7 @@
 package controller
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/tls"
@@ -394,6 +395,36 @@ func TestServerCommand(t *testing.T) {
 		t.Fatalf("simulator: %v", err)
 	}
 	c.count(1, `SELECT count(*) FROM jobs WHERE status='passed' AND name='go.mod'`)
+
+	// A paused disposable installation exercises real argument parsing and
+	// database binding without allowing any requests to GitHub.
+	c.exec(`UPDATE installation SET paused=true,github_installation=12,github_org=71`)
+	c.exec(`UPDATE repositories SET github_installation=12,github_org=71,github_name='example/clockwork',github_mode='outbound'`)
+	path := filepath.Join(t.TempDir(), "fixture")
+	if err := os.WriteFile(path, []byte("synthetic.app.fixture\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	sandbox := func(want int, options ...string) {
+		t.Helper()
+		args := []string{"-database", "postgres", "-socket", c.socket, "-instance", "example.test"}
+		cmd := exec.Command(bin, append(args, options...)...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+		out, err := cmd.CombinedOutput()
+		if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != want || bytes.Contains(out, []byte("synthetic.app.fixture")) {
+			t.Fatalf("sandbox command: %v, want exit %d and no disclosure", err, want)
+		}
+	}
+	flags := []string{"-sandbox-app-id", "9", "-sandbox-jwt-file", path, "-sandbox-repository", "42"}
+	sandbox(0, append(flags, "-simulate-once")...)
+	sandbox(2, "-simulate-once", "-sandbox-repository", "42")
+	sandbox(2, "-publish-simulation", "1")
+	sandbox(2, append(flags, "-simulate-once", "-publish-simulation", "1")...)
+	sandbox(2, append(flags, "-publish-simulation", "01")...)
+	sandbox(2, append(flags, "-publish-simulation", "1", "-publish-simulation", "2")...)
+	sandbox(2, append(flags, "-sandbox-repository", "42", "-simulate-once")...)
+	sandbox(1, append(flags, "-publish-simulation", "1")...)
+	flags[5] = "99"
+	sandbox(1, append(flags, "-simulate-once")...)
 }
 
 func TestMutualTLS(t *testing.T) {

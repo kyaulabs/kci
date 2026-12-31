@@ -31,6 +31,7 @@ type apiFixture struct {
 	responses   map[string]string
 	calls       int
 	checks      int
+	writers     int
 	trigger     string
 	lost        bool
 	conditional bool
@@ -79,6 +80,7 @@ func (f *apiFixture) RoundTrip(r *http.Request) (*http.Response, error) {
 		for permission, level := range scope.Permissions {
 			switch permission {
 			case "checks":
+				f.writers++
 				if level != "write" || len(scope.Permissions) != 1 {
 					f.t.Fatal("mixed check writer with read access")
 				}

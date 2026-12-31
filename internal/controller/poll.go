@@ -16,12 +16,12 @@ func (s service) poll(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	var a subject
+	a := subject{mode: "outbound"}
 	var etag, sha string
 	err = tx.QueryRowContext(ctx, `WITH ready AS (
 		SELECT r.id,r.version,r.github_installation,r.github_org,r.github_name,r.ref FROM repositories r
 		LEFT JOIN github_poll c ON c.repository=r.id, installation i
-		WHERE i.name=$1 AND NOT i.paused AND r.github_mode='outbound'
+		WHERE i.name=$1 AND NOT i.paused AND r.github_mode='outbound' AND ($2::bigint=0 OR r.id=$2)
 		AND (c.version IS DISTINCT FROM r.version OR c.retry<=clock_timestamp())
 		ORDER BY c.retry NULLS FIRST,r.id LIMIT 1
 	), reserved AS (
@@ -32,7 +32,7 @@ func (s service) poll(ctx context.Context) error {
 		revision=CASE WHEN c.version=excluded.version THEN c.revision ELSE '' END
 		WHERE c.version<>excluded.version OR c.retry<=clock_timestamp() RETURNING *
 	) SELECT id,r.version,github_installation,github_org,github_name,ref,etag,revision
-	FROM ready r JOIN reserved c ON c.repository=r.id`, s.instance).Scan(&a.repo, &a.repoVersion, &a.installation, &a.org, &a.name, &a.ref, &etag, &sha)
+	FROM ready r JOIN reserved c ON c.repository=r.id`, s.instance, s.app.sandbox()).Scan(&a.repo, &a.repoVersion, &a.installation, &a.org, &a.name, &a.ref, &etag, &sha)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -44,6 +44,9 @@ func (s service) poll(ctx context.Context) error {
 	}
 	token, err := s.app.token(ctx, a, map[string]string{"contents": "read"})
 	if err != nil {
+		return err
+	}
+	if err = s.app.repository(ctx, a, token); err != nil {
 		return err
 	}
 	head, err := s.app.head(ctx, a, token, &etag)
