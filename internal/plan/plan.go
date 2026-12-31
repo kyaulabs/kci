@@ -124,8 +124,9 @@ func order(pending []Check, extra map[string][]string) ([]Check, error) {
 	return ordered, nil
 }
 
+const configLimit = 16 << 10
+
 func Load() (*Plan, error) {
-	const limit = 16 << 10
 	f, err := os.OpenFile("kci.toml", os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, errors.New("cannot open kci.toml in the current directory")
@@ -134,8 +135,16 @@ func Load() (*Plan, error) {
 	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
 		return nil, errors.New("kci.toml must be a regular file")
 	}
-	data, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil || len(data) > limit {
+	data, err := io.ReadAll(io.LimitReader(f, configLimit+1))
+	if err != nil {
+		return nil, errors.New("cannot read kci.toml within the 16 KiB limit")
+	}
+	return Parse(data)
+}
+
+// Parse resolves a bounded configuration without consulting a checkout.
+func Parse(data []byte) (*Plan, error) {
+	if len(data) > configLimit {
 		return nil, errors.New("cannot read kci.toml within the 16 KiB limit")
 	}
 	var cfg config
