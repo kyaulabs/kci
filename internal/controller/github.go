@@ -23,6 +23,19 @@ type GitHub struct {
 	AppID         int64
 	JWT           func() (string, error)
 	Transport     http.RoundTripper
+	// A nonzero repository selects the outbound-only sandbox, never webhooks.
+	SandboxRepository int64
+}
+
+func (g *GitHub) sandbox() int64 {
+	if g == nil {
+		return 0
+	}
+	return g.SandboxRepository
+}
+
+func (g *GitHub) permits(a subject) bool {
+	return g.sandbox() == 0 || (a.repo == g.SandboxRepository && a.mode == "outbound")
 }
 
 var (
@@ -102,8 +115,8 @@ func (g *GitHub) ResolveLogin(ctx context.Context, db *sql.DB, instance string, 
 		return 0, "", errDenied
 	}
 	a := subject{repo: repo}
-	err := db.QueryRowContext(ctx, `SELECT github_org,github_installation FROM repositories WHERE id=$1 AND instance=$2
-		AND github_mode IN ('webhook','outbound')`, repo, instance).Scan(&a.org, &a.installation)
+	err := db.QueryRowContext(ctx, `SELECT github_org,github_installation,github_mode FROM repositories WHERE id=$1 AND instance=$2
+		AND github_mode IN ('webhook','outbound')`, repo, instance).Scan(&a.org, &a.installation, &a.mode)
 	if err != nil {
 		return 0, "", err
 	}
@@ -122,6 +135,7 @@ func (g *GitHub) ResolveLogin(ctx context.Context, db *sql.DB, instance string, 
 }
 
 type proof struct {
+	Sandbox      bool   `json:"sandbox,omitempty"`
 	GrantVersion int64  `json:"grant_version"`
 	RepoVersion  int64  `json:"repo_version"`
 	App          int64  `json:"app_id"`
@@ -136,6 +150,9 @@ type proof struct {
 func (g *GitHub) token(ctx context.Context, a subject, permissions map[string]string) (string, error) {
 	if g == nil || g.AppID <= 0 || g.JWT == nil || g.Transport == nil {
 		return "", errUnavailable
+	}
+	if !g.permits(a) {
+		return "", errDenied
 	}
 	jwt, err := g.JWT()
 	if err != nil {
@@ -173,7 +190,7 @@ func (g *GitHub) verify(ctx context.Context, a subject, p proof) error {
 	if g == nil {
 		return errUnavailable
 	}
-	if a.user <= 0 || p.User != a.user || p.Installation != a.installation || p.App != g.AppID ||
+	if p.Sandbox != (g.sandbox() != 0) || !g.permits(a) || a.user <= 0 || p.User != a.user || p.Installation != a.installation || p.App != g.AppID ||
 		!(a.mode == "outbound" && p.Trigger == "outbound" || a.mode == "webhook" && (p.Trigger == "push" || p.Trigger == "pull_request")) {
 		return errDenied
 	}
@@ -190,19 +207,8 @@ func (g *GitHub) verify(ctx context.Context, a subject, p proof) error {
 	}
 	get := func(path string, out any) error { return g.api(ctx, token, path, nil, out) }
 	root := "/repos/" + a.name
-	var repo struct {
-		ID       int64   `json:"id"`
-		Name     string  `json:"full_name"`
-		Owner    account `json:"owner"`
-		Fork     *bool   `json:"fork"`
-		Archived *bool   `json:"archived"`
-		Disabled *bool   `json:"disabled"`
-	}
-	if err = get(root, &repo); err != nil {
+	if err = g.repository(ctx, a, token); err != nil {
 		return err
-	}
-	if repo.ID != a.repo || repo.Name != a.name || repo.Owner.ID != a.org || repo.Fork == nil || *repo.Fork || repo.Archived == nil || *repo.Archived || repo.Disabled == nil || *repo.Disabled {
-		return errDenied
 	}
 	// Resolve by stable ID on each decision. A login is only a locator.
 	var user account
@@ -253,6 +259,25 @@ func (g *GitHub) verify(ctx context.Context, a subject, p proof) error {
 		return err
 	}
 	if sha != a.sha {
+		return errDenied
+	}
+	return nil
+}
+
+func (g *GitHub) repository(ctx context.Context, a subject, token string) error {
+	var repo struct {
+		ID       int64   `json:"id"`
+		Name     string  `json:"full_name"`
+		Owner    account `json:"owner"`
+		Fork     *bool   `json:"fork"`
+		Archived *bool   `json:"archived"`
+		Disabled *bool   `json:"disabled"`
+	}
+	if err := g.api(ctx, token, "/repos/"+a.name, nil, &repo); err != nil {
+		return err
+	}
+	if repo.ID != a.repo || repo.Name != a.name || repo.Owner.ID != a.org ||
+		repo.Fork == nil || *repo.Fork || repo.Archived == nil || *repo.Archived || repo.Disabled == nil || *repo.Disabled {
 		return errDenied
 	}
 	return nil

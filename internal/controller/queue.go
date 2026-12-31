@@ -10,7 +10,7 @@ import (
 // Simulate advances at most one check. It never runs the command in the plan.
 func Simulate(ctx context.Context, db *sql.DB, instance string, app *GitHub) error {
 	s := service{db, instance, app}
-	if app != nil {
+	if app != nil && app.sandbox() == 0 {
 		if err := s.consume(ctx); err != nil {
 			return err
 		}
@@ -25,6 +25,14 @@ func Simulate(ctx context.Context, db *sql.DB, instance string, app *GitHub) err
 		}
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return err
+	}
+	// Sandbox ticks never request Checks permission. Only an explicit
+	// publication request for one completed run may write a marker.
+	if app.sandbox() != 0 {
+		if l.Run == 0 {
+			return s.poll(ctx)
+		}
+		return nil
 	}
 	// Simulate publication separately from completion. A failed transaction
 	// leaves the intent pending without opening the run for another attempt.
@@ -51,7 +59,7 @@ func Simulate(ctx context.Context, db *sql.DB, instance string, app *GitHub) err
 	if err != nil || n != 0 || app == nil {
 		return err
 	}
-	if err = s.publish(ctx); errors.Is(err, sql.ErrNoRows) {
+	if err = s.publish(ctx, 0); errors.Is(err, sql.ErrNoRows) {
 		if l.Run == 0 {
 			return s.poll(ctx)
 		}
@@ -94,14 +102,21 @@ func (s service) claimReady(ctx context.Context, worker string, verified int64) 
 	}
 	defer tx.Rollback()
 	var github bool
+	var appID int64
+	if s.app != nil {
+		appID = s.app.AppID
+	}
 	err = tx.QueryRowContext(ctx, `SELECT r.id, j.name,r.github IS NOT NULL FROM runs r
 		JOIN LATERAL (SELECT name,status,expires FROM jobs WHERE run_id=r.id AND status<>'passed' ORDER BY position LIMIT 1) j ON true
 		JOIN repositories p ON p.id=r.repository AND p.policy=r.policy AND p.revision=r.revision AND p.ref=r.ref
 		JOIN grants g ON g.repository=r.repository AND g.actor=r.actor, installation i
 		WHERE i.name=$1 AND NOT i.paused AND NOT g.denied AND g.expires>clock_timestamp()
-		AND ($2::bigint=0 OR r.id=$2) AND (r.github IS NULL OR $3)
+		AND ($2::bigint=0 OR r.id=$2)
+		AND (($3::bigint=0 AND coalesce(r.github->>'sandbox','false')='false' AND (r.github IS NULL OR $4::bigint>0))
+			OR (r.repository=$3 AND r.github->>'sandbox'='true' AND r.github->>'trigger'='outbound'
+			    AND r.github->>'app_id'=$4::bigint::text AND p.github_mode='outbound'))
 		AND r.status IN ('queued','running') AND (j.status='queued' OR j.expires<=clock_timestamp())
-		ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, s.instance, verified, s.app != nil).Scan(&l.Run, &l.Job, &github)
+		ORDER BY r.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, s.instance, verified, s.app.sandbox(), appID).Scan(&l.Run, &l.Job, &github)
 	if err != nil {
 		return lease{}, err
 	}

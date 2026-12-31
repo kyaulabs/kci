@@ -46,11 +46,12 @@ type subject struct {
 	mode, name, team             string
 	installation, org, user, bot int64
 	grantVersion, repoVersion    int64
+	sandboxApp                   int64
 }
 
 func (s service) handler() http.Handler {
 	mux := http.NewServeMux()
-	if s.app != nil && len(s.app.WebhookSecret) >= 32 {
+	if s.app != nil && s.app.sandbox() == 0 && len(s.app.WebhookSecret) >= 32 {
 		mux.Handle("POST /v1/github/webhook", &webhook{service: s})
 	}
 	mux.HandleFunc("GET /v1/repositories/{repository}/plan", s.handle)
@@ -148,7 +149,7 @@ func (s service) route(ctx context.Context, r *http.Request) (run, int, error) {
 			return run{}, 0, errUnavailable
 		}
 		tx.Rollback()
-		proof := proof{App: s.app.AppID, User: a.user, Installation: a.installation, Trigger: "outbound"}
+		proof := proof{App: s.app.AppID, User: a.user, Installation: a.installation, Trigger: "outbound", Sandbox: s.app.sandbox() != 0}
 		return s.admit(ctx, a, key, p, proof)
 	default:
 		return a.deny(ctx, tx)
@@ -165,6 +166,12 @@ func (s service) subject(ctx context.Context, tx *sql.Tx, repo int64, actor stri
 		AND (github_mode IS NULL OR (github_mode<>'suspended' AND g.github_id IS NOT NULL))
 		AND NOT g.denied AND g.expires>clock_timestamp()`, s.instance, repo, actor, user).Scan(
 		&a.actor, &a.ref, &a.sha, &a.policy, &a.config, &a.mode, &a.name, &a.team, &a.installation, &a.org, &a.user, &a.bot, &a.grantVersion, &a.repoVersion)
+	if err == nil && s.app.sandbox() != 0 {
+		if !s.app.permits(a) || s.app.AppID <= 0 {
+			return a, sql.ErrNoRows
+		}
+		a.sandboxApp = s.app.AppID
+	}
 	return a, err
 }
 
@@ -215,11 +222,13 @@ func (a subject) lookup(ctx context.Context, tx *sql.Tx, id int64, cancel bool) 
 	var result run
 	query := `SELECT id,status,revision,plan->>'digest',CASE WHEN github IS NULL THEN ''
 		WHEN status='cancelled' THEN 'withheld' WHEN p.sent IS NULL THEN 'pending' ELSE 'simulated' END
-		FROM runs r JOIN publications p ON p.run_id=r.id WHERE id=$1 AND repository=$2 AND actor=$3`
+		FROM runs r JOIN publications p ON p.run_id=r.id WHERE id=$1 AND repository=$2 AND actor=$3
+		AND (($4::bigint=0 AND coalesce(github->>'sandbox','false')='false')
+			OR (github->>'sandbox'='true' AND github->>'app_id'=$4::bigint::text AND github->>'user_id'=$5::bigint::text))`
 	if cancel {
 		query += " FOR UPDATE OF r"
 	}
-	err := tx.QueryRowContext(ctx, query, id, a.repo, a.actor).Scan(&result.ID, &result.Status, &result.Revision, &result.Digest, &result.Publication)
+	err := tx.QueryRowContext(ctx, query, id, a.repo, a.actor, a.sandboxApp, a.user).Scan(&result.ID, &result.Status, &result.Revision, &result.Digest, &result.Publication)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a.deny(ctx, tx)
 	}

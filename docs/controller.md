@@ -2,8 +2,10 @@
 
 `kci-server` accepts requests for an operator-selected revision, saves a plan
 and schedules simulated checks. **A simulated pass is not verification.**
-The controller never fetches source, executes a command from the plan, creates
-a guest or sends a GitHub check. It does not replace `kci verify --local`.
+The controller never fetches source, executes a command from the plan or
+creates a guest. The default is offline. Only the [outbound sandbox](outbound-sandbox.md)
+can send a non-passing GitHub marker, by explicit run ID. It does not replace
+`kci verify --local`.
 
 ## Verification
 
@@ -49,7 +51,7 @@ psql -X -v ON_ERROR_STOP=1 -d kci -f internal/controller/migrations/003_github.s
 ```
 
 As the operator, select a synthetic subject. Never store credentials in the
-configuration. There is no GitHub lookup or source validation in this simulation.
+configuration. This offline example does not contact GitHub or validate source.
 
 ```sql
 BEGIN;

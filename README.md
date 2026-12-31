@@ -16,7 +16,8 @@ checkout, run those checks locally and get a text or JSON result. On Linux/amd64
 choose one Go module or Node project, optionally with shared Git checks.
 The optional [controller](docs/controller.md) simulates scheduling and recovery.
 Its [GitHub admission tests](docs/github-admission.md) use synthetic events.
-It does not fetch source, run remote checks or publish results to GitHub.
+It never fetches source or runs remote checks. Only an explicitly configured
+[outbound sandbox](docs/outbound-sandbox.md) can post a non-passing simulation marker.
 
 * [Quick Start](#quick-start)
 * [Included Files](#included-files)
