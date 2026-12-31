@@ -7,7 +7,7 @@ import (
 )
 
 func TestRequireClientCertificate(t *testing.T) {
-	srv := Server(nil, "example.test", x509.NewCertPool())
+	srv := Server(nil, "example.test", x509.NewCertPool(), nil)
 	ts := httptest.NewUnstartedServer(srv.Handler)
 	ts.TLS = srv.TLSConfig
 	ts.StartTLS()

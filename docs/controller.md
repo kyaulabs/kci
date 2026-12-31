@@ -23,7 +23,8 @@ The tests create private clusters under `/tmp` with Unix sockets, peer
 authentication and no TCP listener. They exercise the real database, an
 in-process TLS server and the built simulator. No operator certificate,
 existing database, account on an external service or checkout upload is needed.
-The untagged suite does not run the PostgreSQL tests.
+The untagged suite does not run the PostgreSQL tests. The [GitHub admission
+suite](github-admission.md) uses the same clusters with a synthetic GitHub API.
 
 ## Setup
 
@@ -35,12 +36,16 @@ Do not grant the service ownership, superuser rights or migration privileges.
 Use a separate installation, database and client CA for each organization.
 
 Apply each [migration](../internal/controller/migrations/) once in numeric order
-as the migration owner. For an existing 001 database, back it up first and
-run only 002. It backfills one publication intent per existing run.
+as the migration owner. Stop the old controller and back up an existing
+database first. Apply only missing migrations: 002 backfills one publication
+intent per run; 003 adds GitHub enrollment and delivery state. Existing
+repositories stay in local simulation mode. Do not restart an older binary
+against 003: it cannot enforce enrollment.
 
 ```sh
 psql -X -v ON_ERROR_STOP=1 -d kci -f internal/controller/migrations/001_runs.sql
 psql -X -v ON_ERROR_STOP=1 -d kci -f internal/controller/migrations/002_publications.sql
+psql -X -v ON_ERROR_STOP=1 -d kci -f internal/controller/migrations/003_github.sql
 ```
 
 As the operator, select a synthetic subject. Never store credentials in the

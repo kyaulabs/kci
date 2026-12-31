@@ -1,12 +1,8 @@
-﻿# k|CI by KYAU Labs
-
-<picture>
+﻿<picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/media/readme-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset=".github/media/readme-light.svg">
   <img src=".github/media/readme-light@2x.png" width="760" alt="k|CI">
 </picture>
-
-Self-hosted continuous integration.
 
 [https://kyaulabs.com/](https://kyaulabs.com/)
 
@@ -19,6 +15,7 @@ Inspect a project's checks without running its code. When you trust the
 checkout, run those checks locally and get a text or JSON result. On Linux/amd64,
 choose one Go module or Node project, optionally with shared Git checks.
 The optional [controller](docs/controller.md) simulates scheduling and recovery.
+Its [GitHub admission tests](docs/github-admission.md) use synthetic events.
 It does not fetch source, run remote checks or publish results to GitHub.
 
 * [Quick Start](#quick-start)
