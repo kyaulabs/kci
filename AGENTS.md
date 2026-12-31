@@ -10,15 +10,6 @@
   staged Betterleaks and commit-message hooks enabled; never bypass a failed check.
 - Sign Conventional Commits with GPG. Explain what changed and why. Stage only
   intended files and report the tests run, failures and outstanding risks.
-- Deliver each completed checkpoint without asking for routine confirmation.
-  Push the signed work branch as `kyau`. As `kyaulabs-bot`, open a PR into
-  `develop` using the [PR template](.github/PULL_REQUEST_TEMPLATE.md).
-- After opening the PR, run and record the full Test Plan on its current head.
-  Monitor CI, fix failures in scope and recheck changes. Obtain `kyau`'s
-  independent review. Once CI passes and the head is approved, merge that
-  exact revision as `kyaulabs-bot` and verify post-merge CI.
-- Confirm `develop` contains the branch tip. Delete the remote branch as
-  `kyaulabs-bot` and the local branch only if both are task-owned, merged and
-  no longer needed. Keep protected, release and still-needed branches.
-- Continue with the next authorized checkpoint. Releases require separate
-  authorization and follow [the release procedure](docs/releasing.md).
+- Use the [PR template](.github/PULL_REQUEST_TEMPLATE.md). Complete the Test Plan
+  against the current head before approval. Follow [the release procedure](docs/releasing.md)
+  only for authorized releases.
