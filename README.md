@@ -1,12 +1,8 @@
-﻿# k|CI by KYAU Labs
-
-<picture>
+﻿<picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/media/readme-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset=".github/media/readme-light.svg">
   <img src=".github/media/readme-light@2x.png" width="760" alt="k|CI">
 </picture>
-
-Self-hosted continuous integration.
 
 [https://kyaulabs.com/](https://kyaulabs.com/)
 
